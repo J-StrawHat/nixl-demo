@@ -54,31 +54,54 @@ _nixl_register_shared(serdes)
 _nixl_register_shared(file_utils)
 _nixl_register_shared(ucx_utils)
 
-function(add_nixl_demo executable)
-    add_executable(${executable} ${ARGN})
-    target_include_directories(${executable}
-        PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}
-            ${NIXL_INCLUDE_DIR}
-            ${NIXL_INCLUDE_DIR}/utils
-    )
-    target_link_libraries(${executable}
-        PRIVATE
-            nixl::nixl
-            nixl::nixl_build
-            nixl::nixl_common
-            nixl::stream
-            nixl::serdes
-            nixl::file_utils
-            nixl::ucx_utils
-            pthread
-    )
-    set_property(TARGET ${executable} PROPERTY BUILD_RPATH "${NIXL_LIBRARY_DIR}")
-    set_property(TARGET ${executable} PROPERTY INSTALL_RPATH "${NIXL_LIBRARY_DIR}")
-endfunction()
+set(NIXL_COMMON_INCLUDES
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${NIXL_INCLUDE_DIR}
+    ${NIXL_INCLUDE_DIR}/utils
+)
 
-add_nixl_demo(nixl_demo_server server.cpp util.h)
-add_nixl_demo(nixl_demo_client client.cpp util.h)
+set(NIXL_COMMON_LIBS
+    nixl::nixl
+    nixl::nixl_build
+    nixl::nixl_common
+    nixl::stream
+    nixl::serdes
+    nixl::file_utils
+    nixl::ucx_utils
+    pthread
+)
 
-install(TARGETS nixl_demo_server nixl_demo_client
-        RUNTIME DESTINATION bin)
+option(NIXL_BUILD_SERVER "Build the GPU-enabled NIXL demo server" ON)
+option(NIXL_BUILD_CLIENT "Build the NIXL demo client" ON)
+
+set(_nixl_targets)
+
+if(NIXL_BUILD_SERVER)
+    find_package(CUDAToolkit REQUIRED)
+
+    add_executable(nixl_demo_server server.cpp util.h)
+    target_include_directories(nixl_demo_server PRIVATE ${NIXL_COMMON_INCLUDES})
+    target_link_libraries(nixl_demo_server
+        PRIVATE
+            ${NIXL_COMMON_LIBS}
+            CUDA::cudart
+    )
+    list(APPEND _nixl_targets nixl_demo_server)
+endif()
+
+if(NIXL_BUILD_CLIENT)
+    add_executable(nixl_demo_client client.cpp util.h)
+    target_include_directories(nixl_demo_client PRIVATE ${NIXL_COMMON_INCLUDES})
+    target_link_libraries(nixl_demo_client PRIVATE ${NIXL_COMMON_LIBS})
+    list(APPEND _nixl_targets nixl_demo_client)
+endif()
+
+foreach(target ${_nixl_targets})
+    set_property(TARGET ${target} PROPERTY BUILD_RPATH "${NIXL_LIBRARY_DIR}")
+    set_property(TARGET ${target} PROPERTY INSTALL_RPATH "${NIXL_LIBRARY_DIR}")
+endforeach()
+
+if(_nixl_targets)
+    install(TARGETS ${_nixl_targets}
+            RUNTIME DESTINATION bin)
+endif()

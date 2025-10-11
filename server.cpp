@@ -1,6 +1,17 @@
 #include "nixl.h"
 #include "util.h"
+#include <cuda_runtime.h>
+
 using namespace demo;
+
+inline void ensureCudaSuccess(cudaError_t status, const char *what) {
+    if (status != cudaSuccess) {
+        std::string message = std::string(what) + " failed with CUDA error: " +
+                              cudaGetErrorString(status);
+        throw std::runtime_error(message);
+    }
+}
+
 
 int main(int argc, char **argv) {
     DemoOptions opts;
@@ -28,31 +39,46 @@ int main(int argc, char **argv) {
         nixl_opt_args_t optArgs;
         optArgs.backends.push_back(backend);
 
-        void *buffer = nullptr;
-        if (posix_memalign(&buffer, 64, opts.bytes) != 0) {
+        void *hostBuffer = nullptr;
+        if (posix_memalign(&hostBuffer, 64, opts.bytes) != 0) {
             throw std::runtime_error("posix_memalign failed");
         }
-        std::memset(buffer, 0, opts.bytes);
+        std::memset(hostBuffer, 0, opts.bytes);
 
-        nixl_reg_dlist_t regList(DRAM_SEG);
+        int deviceId = 0;
+        cudaError_t deviceStatus = cudaGetDevice(&deviceId);
+        if (deviceStatus == cudaErrorInvalidDevice || deviceStatus == cudaErrorNoDevice) {
+            ensureCudaSuccess(cudaSetDevice(0), "cudaSetDevice");
+            deviceId = 0;
+        } else {
+            ensureCudaSuccess(deviceStatus, "cudaGetDevice");
+        }
+
+        void *gpuBuffer = nullptr;
+        ensureCudaSuccess(cudaMalloc(&gpuBuffer, opts.bytes), "cudaMalloc");
+        ensureCudaSuccess(cudaMemset(gpuBuffer, 0, opts.bytes), "cudaMemset");
+
+        nixl_reg_dlist_t regList(VRAM_SEG);
         nixlBlobDesc region;
-        region.addr = reinterpret_cast<uintptr_t>(buffer);
+        region.addr = reinterpret_cast<uintptr_t>(gpuBuffer);
         region.len = opts.bytes;
-        region.devId = 0;
+        region.devId = deviceId;
         regList.addDesc(region);
 
         ensureSuccess(agent.registerMem(regList, &optArgs), "registerMem");
 
         std::cout << "[server] Agent: " << opts.agentName
                   << ", UCX buffer @ 0x" << std::hex << region.addr << std::dec
-                  << " size " << formatBytes(opts.bytes)
-                  << "\n[server] Listening for metadata on port " << opts.port << std::endl;
+                  << " size " << formatBytes(opts.bytes) << std::endl;
 
-        std::cout << "[server] Waiting for UCX transfer..." << std::endl;
+        std::cout << "[server] Listening for metadata on port " << opts.port
+                  << "\n[server] GPU buffer @ 0x" << std::hex << region.addr << std::dec
+                  << " (device " << deviceId << ")"
+                  << "\n[server] Waiting for UCX transfer..." << std::endl;
 
         nixl_notifs_t notifications;
         std::string remoteAgent;
-        auto *bytes = static_cast<uint8_t *>(buffer);
+        auto *bytes = static_cast<uint8_t *>(hostBuffer);
 
         while (true) {
             nixl_status_t ret = agent.getNotifs(notifications, &optArgs);
@@ -77,6 +103,12 @@ int main(int argc, char **argv) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
 
+        ensureCudaSuccess(cudaMemcpy(hostBuffer,
+                                     gpuBuffer,
+                                     opts.bytes,
+                                     cudaMemcpyDeviceToHost),
+                          "cudaMemcpyDeviceToHost");
+
         size_t nonZeroCount = 0;
         for (size_t i = 0; i < opts.bytes; ++i) {
             if (bytes[i] != 0) {
@@ -99,7 +131,8 @@ int main(int argc, char **argv) {
             agent.invalidateRemoteMD(remoteAgent);
         }
 
-        std::free(buffer);
+        ensureCudaSuccess(cudaFree(gpuBuffer), "cudaFree");
+        std::free(hostBuffer);
 
         std::cout << "[server] Cleanup complete." << std::endl;
         return 0;

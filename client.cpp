@@ -58,14 +58,14 @@ int main(int argc, char **argv) {
         std::string remoteAgent;
         ensureSuccess(agent.loadRemoteMD(metadata, remoteAgent), "loadRemoteMD");
 
-        auto [parsedAgent, remotePool] = extractRemoteBuffer(metadata, DRAM_SEG);
+        auto [parsedAgent, remotePool] = extractRemoteBuffer(metadata, VRAM_SEG);
         if (!remoteAgent.empty() && remoteAgent != parsedAgent) {
             std::cerr << "[client] Warning: remote agent name mismatch between metadata sources ("
                       << remoteAgent << " vs " << parsedAgent << ")" << std::endl;
         }
 
         nixl_xfer_dlist_t localXfer(DRAM_SEG);
-        nixl_xfer_dlist_t remoteXfer(DRAM_SEG);
+        nixl_xfer_dlist_t remoteXfer(VRAM_SEG);
 
         uintptr_t localBase = reinterpret_cast<uintptr_t>(buffer);
         size_t remaining = opts.bytes;

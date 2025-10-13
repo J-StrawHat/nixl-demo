@@ -1,7 +1,7 @@
 # NIXL UCX Demo
 
 This demo showcases a minimal two-process data transfer using the NIXL UCX backend.  
-`nixl_demo_server` advertises a DRAM buffer over the local metadata listener, while `nixl_demo_client` retrieves the metadata through a lightweight socket helper, registers its own buffer, and performs a UCX write into the server buffer.  The example focuses on CPU memory paths and keeps the control plane explicit so you can adapt it to your own environment.
+`nixl_demo_server` advertises a GPU (VRAM) buffer over the local metadata listener, while `nixl_demo_client` retrieves the metadata through a lightweight socket helper, registers its own buffer, and performs a UCX write into the server buffer. The example keeps the control plane explicit so you can adapt it to your environment.
 
 ## Prerequisites
 
